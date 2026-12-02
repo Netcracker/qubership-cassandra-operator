@@ -1,4 +1,4 @@
-FROM eclipse-temurin:11-jre AS java
+FROM eclipse-temurin:11-jre@sha256:713153f5771bbb1dff45a7c6d9d2e6ceb196cfe91981f700f91ef105ed0be60e AS java
 
 FROM ghcr.io/netcracker/qubership-backup-daemon-go-debian:0.1.22
 RUN apt-get update && apt-get install -y \
