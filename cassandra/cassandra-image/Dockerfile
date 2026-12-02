@@ -1,4 +1,4 @@
-FROM eclipse-temurin:11-jre
+FROM eclipse-temurin:11-jre@sha256:713153f5771bbb1dff45a7c6d9d2e6ceb196cfe91981f700f91ef105ed0be60e
 
 ARG version
 ENV CASSANDRA_VERSION $version
