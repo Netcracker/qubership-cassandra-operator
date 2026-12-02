@@ -8,7 +8,12 @@ rules:
 - apiGroups:
   - netcracker.com
   resources:
-  - '*'
+  - cassandradeployments
+  - cassandradeployments/status
+  - cassandradeployments/finalizers
+  - cassandrasupplservices
+  - cassandrasupplservices/status
+  - cassandrasupplservices/finalizers
   verbs:
   - create
   - get
