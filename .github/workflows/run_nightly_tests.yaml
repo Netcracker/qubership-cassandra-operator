@@ -6,16 +6,15 @@ permissions:
   actions: read
 
 on:
-  push
-#  schedule:
-#    - cron: '0 1 * * *'
+  schedule:
+    - cron: '0 1 * * *'
 
 jobs:
   Nightly-Cassandra-Pipeline:
-    uses: Netcracker/qubership-test-pipelines/.github/workflows/cassandra.yaml@feat/add_atp_cassandra # v1.17.0
+    uses: Netcracker/qubership-test-pipelines/.github/workflows/cassandra.yaml@4280bec890fb3f291e625b569b397b5e20c311a7 # v1.20.1
     with:
       service_branch: '${{ github.head_ref || github.ref_name }}'
-      pipeline_branch: 'feat/add_atp_cassandra' # v1.17.0 renovate: depName=Netcracker/qubership-test-pipelines
+      pipeline_branch: '4280bec890fb3f291e625b569b397b5e20c311a7' # v1.20.1 renovate: depName=Netcracker/qubership-test-pipelines
       runner_type: 'ubuntu-latest'
       scope: nightly
       allure: true
