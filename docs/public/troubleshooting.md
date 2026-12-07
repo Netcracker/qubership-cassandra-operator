@@ -118,6 +118,35 @@ org.apache.cassandra.db.commitlog.CommitLogReadHandler$CommitLogReadException: C
 
 "Not applicable"
 
+## Cassandra Pod Fails to Start. Multiple garbage collectors selected
+
+This section provides information about the Cassandra Pod Fails to Start because more than one garbage collector is selected for the JVM.
+
+### Description
+
+The Cassandra image contains its own Java-version-specific options file that enables a default garbage collector (CMS on Cassandra 4.1.x images, G1 on Cassandra 5.x images). The Pod fails to start when a different collector is also passed through `cassandra.jvm_options` without removing the image default.
+
+### Stack trace(s)
+
+```text
+OpenJDK 64-Bit Server VM warning: Option UseConcMarkSweepGC was deprecated in version 9.0 and will likely be removed in a future release.
+Error occurred during initialization of VM
+Multiple garbage collectors selected
+```
+
+### How to solve
+
+1. **Use a Cassandra chart that applies the collector from `cassandra.jvm_options`:** such a chart keeps only the requested collector and removes the image default. Set the required collector only in `cassandra.jvm_options`, as described in [Change JVM Settings of Cassandra](operations_guide.md#change-jvm-settings-of-cassandra).
+2. **If the chart update is not available:** keep the collector in `cassandra.jvm_options`, remove the image default by adding the following line to the `cassandra-env` Config Map (or to `JVM_EXTRA_OPTS`) so that it is applied after the image options, and restart the Pods:
+
+    ```text
+    JVM_OPTS="$JVM_OPTS -XX:-UseConcMarkSweepGC -XX:+UseG1GC -XX:MaxGCPauseMillis=200 -XX:+ParallelRefProcEnabled"
+    ```
+
+### Recommendations
+
+Do not specify two different collectors, for example `-XX:+UseConcMarkSweepGC` together with `-XX:+UseG1GC`. Specify the required collector only in `cassandra.jvm_options`.
+
 ## Cassandra Pod Fails to Start. Unable to gossip with any peers
 
 This section provides information about the Cassandra Pod Fails to Start because unable to gossip with any peers issue.

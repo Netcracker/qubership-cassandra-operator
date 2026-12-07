@@ -21,6 +21,9 @@ cassandra:
    # Custom Cassandra configuration
   configuration: |-
 
+  # JVM options rendered into jvm-server.options. An explicitly selected
+  # garbage collector (for example -XX:+UseG1GC) takes precedence over the
+  # image default collector.
   jvm_options: |-
 
   cassandra_env: |-
