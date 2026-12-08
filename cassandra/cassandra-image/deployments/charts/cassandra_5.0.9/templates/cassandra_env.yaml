@@ -123,6 +123,22 @@ data:
         fi
     fi
 
+    # If a garbage collector is selected explicitly in jvm-server.options, keep only
+    # that collector. The image-specific jvm11-server.options file is read after
+    # jvm-server.options and enables its own default collector (CMS on Cassandra
+    # 4.1.x, G1 on Cassandra 5.x), which would otherwise make the JVM fail at
+    # startup with "Multiple garbage collectors selected" when a different
+    # collector is requested.
+    if [ -f "$CASSANDRA_CONF/jvm-server.options" ]; then
+        # The match must end at whitespace/end of line, otherwise flags such as
+        # -XX:+UseGCLogFileRotation would be treated as a collector and corrupted.
+        REQUESTED_GC=$(grep '^-' "$CASSANDRA_CONF/jvm-server.options" | grep -oE -- '-XX:\+Use[A-Za-z0-9]*GC([[:space:]]|$)' | tail -n 1 | sed -E 's/^-XX:\+//; s/[[:space:]]+$//')
+        if [ -n "$REQUESTED_GC" ]; then
+            JVM_OPTS=$(echo "$JVM_OPTS" | sed -E 's/-XX:\+Use[A-Za-z0-9]*GC([[:space:]]|$)/\1/g')
+            JVM_OPTS="$JVM_OPTS -XX:+${REQUESTED_GC}"
+        fi
+    fi
+
     # Check what parameters were defined on jvm-server.options file to avoid conflicts
     echo $JVM_OPTS | grep -q Xmn
     DEFINED_XMN=$?
@@ -130,9 +146,9 @@ data:
     DEFINED_XMX=$?
     echo $JVM_OPTS | grep -q Xms
     DEFINED_XMS=$?
-    echo $JVM_OPTS | grep -q UseConcMarkSweepGC
+    echo $JVM_OPTS | grep -q -- '-XX:+UseConcMarkSweepGC'
     USING_CMS=$?
-    echo $JVM_OPTS | grep -q +UseG1GC
+    echo $JVM_OPTS | grep -q -- '-XX:+UseG1GC'
     USING_G1=$?
 
     # Override these to set the amount of memory to allocate to the JVM at
