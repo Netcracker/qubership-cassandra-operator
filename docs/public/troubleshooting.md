@@ -118,39 +118,6 @@ org.apache.cassandra.db.commitlog.CommitLogReadHandler$CommitLogReadException: C
 
 "Not applicable"
 
-## Cassandra Pod Fails to Start. Multiple garbage collectors selected
-
-This section provides information about the Cassandra Pod Fails to Start because more than one garbage collector is selected for the JVM.
-
-### Description
-
-The Cassandra image contains its own Java-version-specific options file that enables a default garbage collector (for example, CMS on Cassandra 4.1.x images). With a Cassandra chart that does not contain the fix, the Pod fails to start when a different collector is also passed through `cassandra.jvm_options`, because the image default is not removed. Charts that contain the fix keep only the collector set in `cassandra.jvm_options`.
-
-### Stack trace(s)
-
-```text
-OpenJDK 64-Bit Server VM warning: Option UseConcMarkSweepGC was deprecated in version 9.0 and will likely be removed in a future release.
-Error occurred during initialization of VM
-Multiple garbage collectors selected
-```
-
-### How to solve
-
-1. **Use a Cassandra chart that applies the collector from `cassandra.jvm_options`:** such a chart keeps only the requested collector and removes the image default. Set the required collector only in `cassandra.jvm_options`, as described in [Change JVM Settings of Cassandra](operations_guide.md#change-jvm-settings-of-cassandra).
-2. **If the chart update is not available:** keep the collector in `cassandra.jvm_options` and cancel the image default with `-XX:-UseConcMarkSweepGC`, applied after the image options. Set `JVM_EXTRA_OPTS` to `-XX:-UseConcMarkSweepGC` (the `cassandra.envs` parameter of the operator chart), or add the following line at the end of the `cassandra-env` Config Map, then restart the Pods:
-
-    ```text
-    JVM_OPTS="$JVM_OPTS -XX:-UseConcMarkSweepGC"
-    ```
-
-    Only the CMS cancellation is required. Add `-XX:+UseG1GC` only if G1 is not already set in `cassandra.jvm_options`. `-XX:MaxGCPauseMillis` and `-XX:+ParallelRefProcEnabled` are optional G1 tuning and are not part of the workaround.
-
-    **Note**: this is a workaround with a side effect. The line is applied after the checks in `cassandra-env.sh`, so the script still detects CMS and adds `-Xmn` and `-XX:+UseCondCardMark`. The Pod starts, but G1 runs with a fixed young generation, which is not recommended. Remove the workaround after deploying a chart that contains the fix.
-
-### Recommendations
-
-Do not specify two different collectors, for example `-XX:+UseConcMarkSweepGC` together with `-XX:+UseG1GC`. Specify the required collector only in `cassandra.jvm_options`.
-
 ## Cassandra Pod Fails to Start. Unable to gossip with any peers
 
 This section provides information about the Cassandra Pod Fails to Start because unable to gossip with any peers issue.
