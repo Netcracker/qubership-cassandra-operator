@@ -1,4 +1,4 @@
-FROM ghcr.io/netcracker/qubership-docker-integration-tests-debian:0.6.1
+FROM ghcr.io/netcracker/qubership-docker-integration-tests-debian:0.6.5@sha256:aa189473b84e5375cd6dc1ca532a548c9fa877a2fd1392dda4a7a53fe97770dc
 
 ENV ROBOT_OUTPUT=${ROBOT_HOME}/output \
     DISTR_DIR=/tmp/deps
