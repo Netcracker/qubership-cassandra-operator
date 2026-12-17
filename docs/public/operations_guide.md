@@ -277,6 +277,27 @@ For Kubernetes:
 1. Update the required JVM options of the **config**.
 1. Click **Update**.
 
+**JVM settings in the Helm chart**
+
+The **cassandra-jvm** Config Map is rendered from the `cassandra.jvm_options` parameter of the Cassandra chart.
+
+Rules for the JVM options:
+
+* The Cassandra image has its own default garbage collector in an options file that is read after the **cassandra-jvm** Config Map. For example, Cassandra 4.1.x images enable CMS. If a garbage collector is set explicitly in `cassandra.jvm_options` (for example, `-XX:+UseG1GC`), the startup script removes all other collectors and keeps only the requested one. If several collectors are listed, the last one is used. If no collector is set, the image default is used.
+* This applies to the Cassandra charts that contain the fix.
+* Set the collector only in `cassandra.jvm_options`. A collector passed through `JVM_EXTRA_OPTS` is applied after this selection and is not removed.
+* Set `-Xms` and `-Xmx` together. Do not set `-Xmn` with the G1 collector.
+* By default, the GC log is written to `/tmp/logs/gc.log`.
+
+Example:
+
+```yaml
+cassandra:
+  jvm_options: |-
+    -XX:+UseG1GC
+    -XX:MaxGCPauseMillis=200
+```
+
 **Restart Cassandra**
 
 There are several ways to restart Cassandra as described below.
