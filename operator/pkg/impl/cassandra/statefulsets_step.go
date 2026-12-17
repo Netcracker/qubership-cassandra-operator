@@ -3,6 +3,7 @@ package cassandra
 import (
 	"fmt"
 	"strconv"
+	"strings"
 
 	"github.com/Netcracker/qubership-cassandra-operator/api/v1alpha1"
 	"github.com/Netcracker/qubership-cassandra-operator/pkg/impl/utils"
@@ -157,7 +158,14 @@ func (r *CassandraStatefulSetStep) Execute(ctx core.ExecutionContext) error {
 			)
 		}
 
+		cassandraEnvs = append(cassandraEnvs,
+			coreUtils.GetPlainTextEnvVar(jvmExtraOptsEnv, buildJvmExtraOpts(spec.Spec.Cassandra.Envs[jvmExtraOptsEnv])),
+		)
+
 		for envKey, envValue := range spec.Spec.Cassandra.Envs {
+			if envKey == jvmExtraOptsEnv {
+				continue
+			}
 			cassandraEnvs = append(cassandraEnvs,
 				coreUtils.GetPlainTextEnvVar(envKey, envValue),
 			)
@@ -280,4 +288,24 @@ func (r *CassandraStatefulSetStep) Execute(ctx core.ExecutionContext) error {
 
 func (r *CassandraStatefulSetStep) Condition(ctx core.ExecutionContext) (bool, error) {
 	return true, nil
+}
+
+const (
+	jvmExtraOptsEnv           = "JVM_EXTRA_OPTS"
+	resetBootstrapProgressKey = "cassandra.reset_bootstrap_progress"
+)
+
+// buildJvmExtraOpts returns the JVM_EXTRA_OPTS value for the Cassandra container: the user value
+// (if any) with -Dcassandra.reset_bootstrap_progress=false appended, unless the user value already
+// defines that property.
+func buildJvmExtraOpts(userValue string) string {
+	userValue = strings.TrimSpace(userValue)
+	if strings.Contains(userValue, "-D"+resetBootstrapProgressKey) {
+		return userValue
+	}
+	resetOpt := "-D" + resetBootstrapProgressKey + "=false"
+	if userValue == "" {
+		return resetOpt
+	}
+	return userValue + " " + resetOpt
 }
