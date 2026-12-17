@@ -16,7 +16,7 @@ ARG TARGETOS TARGETARCH
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -o ./build/_output/bin/dbaas-cassandra-adapter \
     -gcflags all=-trimpath=${GOPATH} -asmflags all=-trimpath=${GOPATH} .
 
-FROM alpine:3.25
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 
 #ENV WORKDIR=/opt/operator/
 
