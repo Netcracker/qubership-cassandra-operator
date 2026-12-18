@@ -19,6 +19,10 @@ operator:
       cpu: 100m
       memory: 128Mi
 # nodeLabels:
+# Pod-level user, group, and fsGroup of the operator pod. Not set by default.
+# securityContext:
+#   runAsUser: 1000
+#   runAsGroup: 1000
 # affinity:
 # PV recycler settings
 recycler:
