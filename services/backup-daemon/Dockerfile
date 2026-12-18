@@ -1,6 +1,7 @@
 FROM eclipse-temurin:11-jre AS java
 
 FROM ghcr.io/netcracker/qubership-backup-daemon-go-debian:0.1.29
+COPY requirements.txt /tmp/requirements.txt
 RUN apt-get update && apt-get install -y \
         python3 \
         python3-dev \
@@ -21,12 +22,8 @@ RUN apt-get update && apt-get install -y \
         zip \
         grep \
         libarchive-tools \
-    && pip3 install --no-cache-dir --break-system-packages \
-        setuptools \
-        cassandra-driver \
-        boto3 \
-        jq \
-    && rm -rf /var/lib/apt/lists/*
+    && pip3 install --no-cache-dir --break-system-packages -r /tmp/requirements.txt \
+    && rm -rf /var/lib/apt/lists/* /tmp/requirements.txt
 
 RUN groupadd -g 999 cassandra && \
     useradd -u 999 -g 999 -m cassandra
