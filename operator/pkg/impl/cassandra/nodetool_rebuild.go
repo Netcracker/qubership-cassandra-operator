@@ -31,8 +31,11 @@ func (r *NodetoolRebuild) Execute(ctx core.ExecutionContext) error {
 		return &core.ExecutionError{Msg: "Cassandra pods not found"}
 	}
 	for _, cassandraPod := range list.Items {
-		_, err := cassandraHelperImpl.RunSshOnPod(&cassandraPod, ctx,
-			fmt.Sprintf("nodetool rebuild -- %s 2> /dev/null", existingDC.Name))
+		output, err := cassandraHelperImpl.RunSshOnPod(&cassandraPod, ctx,
+			fmt.Sprintf("nodetool rebuild -- %s 2>&1", existingDC.Name))
+		if err != nil {
+			log.Error(fmt.Sprintf("nodetool rebuild -- %s failed on %s, output: %s", existingDC.Name, cassandraPod.Name, output))
+		}
 		core.PanicError(err, log.Error, "Could not rebuild node")
 	}
 
