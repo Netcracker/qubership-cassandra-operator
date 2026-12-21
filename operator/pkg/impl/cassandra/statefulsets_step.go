@@ -32,6 +32,7 @@ func (r *CassandraStatefulSetStep) Execute(ctx core.ExecutionContext) error {
 	var liveness int32 = 3 + core.MaxInt32(int32(spec.Spec.WaitTimeout), 10)/10
 	cassandra := spec.Spec.Cassandra
 	tls := spec.Spec.TLS
+	isDR := isDRDeployment(spec)
 
 	dcReplicas := utils.FilterDC(spec.Spec.Cassandra.DeploymentSchema.DataCenters, func(dc *v1alpha1.DataCenter) bool { return dc.Deploy })
 	dataCentersCount := len(dcReplicas)
@@ -158,12 +159,14 @@ func (r *CassandraStatefulSetStep) Execute(ctx core.ExecutionContext) error {
 			)
 		}
 
-		cassandraEnvs = append(cassandraEnvs,
-			coreUtils.GetPlainTextEnvVar(jvmExtraOptsEnv, buildJvmExtraOpts(spec.Spec.Cassandra.Envs[jvmExtraOptsEnv])),
-		)
+		if isDR {
+			cassandraEnvs = append(cassandraEnvs,
+				coreUtils.GetPlainTextEnvVar(jvmExtraOptsEnv, buildJvmExtraOpts(spec.Spec.Cassandra.Envs[jvmExtraOptsEnv])),
+			)
+		}
 
 		for envKey, envValue := range spec.Spec.Cassandra.Envs {
-			if envKey == jvmExtraOptsEnv {
+			if isDR && envKey == jvmExtraOptsEnv {
 				continue
 			}
 			cassandraEnvs = append(cassandraEnvs,
@@ -295,7 +298,21 @@ const (
 	resetBootstrapProgressKey = "cassandra.reset_bootstrap_progress"
 )
 
-// buildJvmExtraOpts returns the JVM_EXTRA_OPTS value for the Cassandra container: the user value
+// isDRDeployment reports whether the deployment uses a DR scheme, i.e. contains a data center
+// that is not deployed locally because it already exists in another Kubernetes cluster.
+func isDRDeployment(spec *v1alpha1.CassandraDeployment) bool {
+	if spec == nil || spec.Spec.Cassandra.DeploymentSchema == nil {
+		return false
+	}
+	for _, dc := range spec.Spec.Cassandra.DeploymentSchema.DataCenters {
+		if !dc.Deploy {
+			return true
+		}
+	}
+	return false
+}
+
+// buildJvmExtraOpts returns the JVM_EXTRA_OPTS value for a DR Cassandra container: the user value
 // (if any) with -Dcassandra.reset_bootstrap_progress=false appended, unless the user value already
 // defines that property.
 func buildJvmExtraOpts(userValue string) string {
