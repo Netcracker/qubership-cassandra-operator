@@ -21,7 +21,7 @@ RUN mkdir -p deployments/charts/cassandra-services && \
     cp -R ./charts/helm/cassandra-services/* deployments/charts/cassandra-services/ && \
     cp ./charts/helm/cassandra-services/deployment-configuration.json deployments/deployment-configuration.json
 
-FROM alpine:3.25
+FROM alpine:3.25@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e
 
 ENV OPERATOR=/usr/local/bin/cassandra-services \
     USER_UID=1001 \
