@@ -24,10 +24,10 @@ ENV OPERATOR=/usr/local/bin/dbaas-cassandra-adapter \
     USER_UID=1001 \
     USER_NAME=dbaas-cassandra-adapter
 
-RUN echo 'https://dl-cdn.alpinelinux.org/alpine/edge/main/' > /etc/apk/repositories && \
-    echo 'https://dl-cdn.alpinelinux.org/alpine/edge/community/' >> /etc/apk/repositories \
-    && apk update \
-    && apk add curl
+RUN echo "https://dl-cdn.alpinelinux.org/alpine/edge/main" > /etc/apk/repositories  \
+    && echo "https://dl-cdn.alpinelinux.org/alpine/edge/community" >> /etc/apk/repositories \
+    && apk add --update --upgrade --no-cache \
+        curl ssl_client busybox busybox-binsh
 
 
 COPY --from=builder /workspace/build/_output/bin/dbaas-cassandra-adapter ${OPERATOR}
