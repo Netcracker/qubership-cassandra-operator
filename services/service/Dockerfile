@@ -28,7 +28,7 @@ ENV OPERATOR=/usr/local/bin/cassandra-services \
     USER_NAME=cassandra-services
 
 RUN echo 'https://dl-cdn.alpinelinux.org/alpine/edge/main/' > /etc/apk/repositories \
-    && apk add --no-cache openssl curl ssl_clien busybox busybox-binsh
+    && apk add --no-cache openssl curl ssl_client busybox busybox-binsh
 
 COPY --from=builder /workspace/build/_output/bin/cassandra-services ${OPERATOR}
 COPY build/bin /usr/local/bin
