@@ -1,4 +1,4 @@
-FROM --platform=$BUILDPLATFORM golang:1.27.1-alpine3.24 AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine3.25 AS builder
 
 ENV GOSUMDB=off GOPRIVATE=github.com/Netcracker
 
@@ -21,14 +21,16 @@ RUN mkdir -p deployments/charts/cassandra-services && \
     cp -R ./charts/helm/cassandra-services/* deployments/charts/cassandra-services/ && \
     cp ./charts/helm/cassandra-services/deployment-configuration.json deployments/deployment-configuration.json
 
-FROM alpine:3.24
+FROM alpine:3.25
 
 ENV OPERATOR=/usr/local/bin/cassandra-services \
     USER_UID=1001 \
     USER_NAME=cassandra-services
 
-RUN echo 'https://dl-cdn.alpinelinux.org/alpine/edge/main/' > /etc/apk/repositories \
-    && apk add --no-cache openssl curl
+RUN echo "https://dl-cdn.alpinelinux.org/alpine/edge/main" > /etc/apk/repositories  \
+    && echo "https://dl-cdn.alpinelinux.org/alpine/edge/community" >> /etc/apk/repositories \
+    && apk add --update --upgrade --no-cache \
+        openssl curl ssl_client busybox busybox-binsh
 
 COPY --from=builder /workspace/build/_output/bin/cassandra-services ${OPERATOR}
 COPY build/bin /usr/local/bin

@@ -1,4 +1,4 @@
-FROM --platform=$BUILDPLATFORM golang:1.26.5-alpine AS builder
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine AS builder
 
 ENV GOSUMDB=off GOPRIVATE=github.com/Netcracker
 
@@ -16,7 +16,7 @@ ARG TARGETOS TARGETARCH
 RUN CGO_ENABLED=0 GOOS=$TARGETOS GOARCH=$TARGETARCH go build -o ./build/_output/bin/dbaas-cassandra-adapter \
     -gcflags all=-trimpath=${GOPATH} -asmflags all=-trimpath=${GOPATH} .
 
-FROM alpine:3.24
+FROM alpine:3.25
 
 #ENV WORKDIR=/opt/operator/
 
@@ -24,10 +24,10 @@ ENV OPERATOR=/usr/local/bin/dbaas-cassandra-adapter \
     USER_UID=1001 \
     USER_NAME=dbaas-cassandra-adapter
 
-RUN echo 'https://dl-cdn.alpinelinux.org/alpine/edge/main/' > /etc/apk/repositories && \
-    echo 'https://dl-cdn.alpinelinux.org/alpine/edge/community/' >> /etc/apk/repositories \
-    && apk update \
-    && apk add curl
+RUN echo "https://dl-cdn.alpinelinux.org/alpine/edge/main" > /etc/apk/repositories  \
+    && echo "https://dl-cdn.alpinelinux.org/alpine/edge/community" >> /etc/apk/repositories \
+    && apk add --update --upgrade --no-cache \
+        curl ssl_client busybox busybox-binsh
 
 
 COPY --from=builder /workspace/build/_output/bin/dbaas-cassandra-adapter ${OPERATOR}
