@@ -93,6 +93,8 @@ func (r *CassandraBuilder) Build(ctx core.ExecutionContext) core.Executable {
 		compound.AddStep(&common.SeedsStep{})
 		compound.AddStep(&cassandra.CassandraConfigurationUpgradeStep{})
 		compound.AddStep((&cassandra.CassandraBuilder{}).Build(ctx))
+		// Cassandra step is skipped when spec is unchanged; make sure the credentials lock is never left behind
+		compound.AddStep(&cassandra.UnlockCassandraCredentials{})
 	}
 
 	compound.AddStep(steps.NewRegisterConsulServiceStep(
