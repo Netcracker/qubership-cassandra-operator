@@ -1,0 +1,7 @@
+# Python runtime dependencies of the backup daemon.
+# Each package is bounded to its validated major: minor and patch updates are allowed, the next major is not.
+cassandra-driver>=3,<4
+boto3>=1,<2
+jq>=1,<2
+# Build tool for packages installed from source; not imported at runtime, so it is not bounded.
+setuptools

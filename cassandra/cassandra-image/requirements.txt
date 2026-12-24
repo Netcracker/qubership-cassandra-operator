@@ -1,0 +1,4 @@
+# Python runtime dependencies of the Cassandra image.
+# Each package is bounded to its validated major: minor and patch updates are allowed, the next major is not.
+cassandra-driver>=3,<4
+cqlsh>=6,<7
