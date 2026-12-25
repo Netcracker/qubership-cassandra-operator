@@ -3,6 +3,8 @@
 package mocks
 
 import (
+	context "context"
+
 	cassandra "github.com/Netcracker/qubership-cassandra-dbaas-adapter/go/impl/cassandra"
 	mock "github.com/stretchr/testify/mock"
 )
@@ -36,6 +38,22 @@ func (_m *QueryInterface) Iter() cassandra.IterInterface {
 	} else {
 		if ret.Get(0) != nil {
 			r0 = ret.Get(0).(cassandra.IterInterface)
+		}
+	}
+
+	return r0
+}
+
+// WithContext provides a mock function with given fields: ctx
+func (_m *QueryInterface) WithContext(ctx context.Context) cassandra.QueryInterface {
+	ret := _m.Called(ctx)
+
+	var r0 cassandra.QueryInterface
+	if rf, ok := ret.Get(0).(func(context.Context) cassandra.QueryInterface); ok {
+		r0 = rf(ctx)
+	} else {
+		if ret.Get(0) != nil {
+			r0 = ret.Get(0).(cassandra.QueryInterface)
 		}
 	}
 
