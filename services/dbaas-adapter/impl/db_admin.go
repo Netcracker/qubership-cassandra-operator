@@ -45,6 +45,11 @@ var (
 	}
 )
 
+// defaultDropTimeout must stay below the read timeout of the DBaaS aggregator for adapter calls (180 s in
+// CPCAP-17379): once the aggregator gives up, it retries the drop, and a drop that keeps running only adds parallel
+// drops of the same resources.
+const defaultDropTimeout = 120 * time.Second
+
 type CassandraDbAdministration struct {
 	logger            *zap.Logger
 	supportedRoles    []string
@@ -52,6 +57,8 @@ type CassandraDbAdministration struct {
 	apiVersion        string
 	cassandraService  cassandra.CassandraService
 	sessionService    cassandra.SessionService
+	// dropTimeout bounds one drop of logical database resources; zero means defaultDropTimeout.
+	dropTimeout time.Duration
 }
 
 func GetCassandraDbAdministration(
@@ -95,10 +102,20 @@ func GetCassandraDbAdministration(
 		cassandraService: &cassandra.CassandraServiceImpl{
 			Logger: logger,
 		},
+		dropTimeout: time.Duration(utils.GetEnvAsInt("DBAAS_DROP_TIMEOUT", int(defaultDropTimeout.Seconds()))) * time.Second,
 	}
 }
 
 var _ service.DbAdministration = &CassandraDbAdministration{}
+
+// dropContext bounds a drop of logical database resources by dropTimeout.
+func (c *CassandraDbAdministration) dropContext(ctx context.Context) (context.Context, context.CancelFunc) {
+	timeout := c.dropTimeout
+	if timeout <= 0 {
+		timeout = defaultDropTimeout
+	}
+	return context.WithTimeout(ctx, timeout)
+}
 
 func (c *CassandraDbAdministration) CreateRoles(ctx context.Context, roles []dao.AdditionalRole) (success []dao.Success, failure *dao.Failure) {
 	logger := utils.AddLoggerContext(c.logger, ctx)
@@ -294,10 +311,12 @@ func (c *CassandraDbAdministration) CreateDatabase(ctx context.Context, requestO
 				logger.Info(fmt.Sprintf("Failed to create database: %v", r))
 				logger.Info("Rollback. Dropping created resources")
 				errMsg := fmt.Sprintf("Recovered with %v\n", r)
-				if err := c.cassandraService.DropResource(ctx, sessionInterface, "keyspace", logicalDatabaseName); err != nil {
+				dropCtx, cancel := c.dropContext(ctx)
+				defer cancel()
+				if err := c.cassandraService.DropResource(dropCtx, sessionInterface, "keyspace", logicalDatabaseName); err != nil {
 					errMsg = errMsg + fmt.Sprintf("Rollback failed to drop keyspace with %v", err)
 				}
-				if err := c.cassandraService.DropResource(ctx, sessionInterface, "role", requestOnCreateDb.Username); err != nil {
+				if err := c.cassandraService.DropResource(dropCtx, sessionInterface, "role", requestOnCreateDb.Username); err != nil {
 					errMsg = errMsg + fmt.Sprintf("Rollback failed to drop role with %v", err)
 				}
 				panic(errMsg)
@@ -409,6 +428,9 @@ func (c *CassandraDbAdministration) GetDatabases(ctx context.Context) []string {
 }
 
 func (c *CassandraDbAdministration) DropResources(ctx context.Context, resources []dao.DbResource) []dao.DbResource {
+	// One budget for all resources, so the whole call answers before the aggregator gives up on it.
+	ctx, cancel := c.dropContext(ctx)
+	defer cancel()
 	return c.sessionService.NewAutoCloseSession(func(sessionInterface cassandra.Session) interface{} {
 		var dropStatuses []dao.DbResource
 		catchDropFailing := func(src dao.DbResource) (resource dao.DbResource) {

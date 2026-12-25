@@ -3,6 +3,7 @@ package cassandra
 import (
 	"context"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/Netcracker/qubership-dbaas-adapter-core/pkg/utils"
@@ -12,6 +13,12 @@ import (
 var (
 	dropAttempts   = 3
 	dropRetryDelay = 2 * time.Second
+)
+
+const (
+	keyspaceResourceKind = "keyspace"
+	listKeyspaceViews    = "SELECT view_name FROM system_schema.views WHERE keyspace_name = ?"
+	listKeyspaceTables   = "SELECT table_name FROM system_schema.tables WHERE keyspace_name = ?"
 )
 
 type CassandraService interface {
@@ -59,28 +66,117 @@ func (r *CassandraServiceImpl) UpsertMetadataSetting(ctx context.Context, sessio
 	return session.Query(query, key, string(value)).Exec(true)
 }
 
+// DropResource drops a keyspace or a role. ctx bounds the whole drop: every statement, the retries and the
+// schema agreement waits, including the one gocql runs after each DDL statement.
 func (r *CassandraServiceImpl) DropResource(ctx context.Context, session Session, resourceKind, name string) error {
 	logger := utils.AddLoggerContext(r.Logger, ctx)
-	stmt := fmt.Sprintf("drop %s if exists %s", resourceKind, name)
+	if resourceKind != keyspaceResourceKind {
+		// A role is not part of the schema, so there is no schema agreement to wait for.
+		stmt := fmt.Sprintf("drop %s if exists %s", resourceKind, name)
+		return r.withRetry(ctx, session, logger, fmt.Sprintf("drop %s %s", resourceKind, name), false, func() error {
+			return r.executeStatementWithContext(ctx, session, stmt)
+		})
+	}
 
-	var err error
-	for attempt := 1; attempt <= dropAttempts; attempt++ {
-		if err = r.executeStatement(ctx, session, stmt); err == nil {
-			r.awaitSchemaAgreement(ctx, session, logger)
-			return nil
-		}
-		logger.Warn(fmt.Sprintf("Attempt %d/%d to drop %s %s failed: %v", attempt, dropAttempts, resourceKind, name, err))
-		if attempt == dropAttempts {
-			break
-		}
-		r.awaitSchemaAgreement(ctx, session, logger)
-		select {
-		case <-ctx.Done():
+	if err := r.dropKeyspace(ctx, session, logger, name); err != nil {
+		return err
+	}
+	r.awaitSchemaAgreement(ctx, session, logger)
+	return nil
+}
+
+// dropKeyspace drops the views and the tables of the keyspace with one statement each, then the keyspace itself.
+//
+// A single DROP KEYSPACE drops the tables one by one but removes their metadata from the in-memory schema only
+// after the last one. A write that reaches an already dropped table in that window, for example a delayed hint,
+// makes the commit log flush of the next table fail with "Unknown CF": the node then fails every following schema
+// change and stays out of schema agreement until it is restarted. DROP TABLE removes the metadata of its table
+// as soon as the table is dropped, so such a late write is discarded.
+func (r *CassandraServiceImpl) dropKeyspace(ctx context.Context, session Session, logger *zap.Logger, keyspace string) error {
+	// The adapter creates keyspaces with unquoted names, which Cassandra stores in lower case.
+	storedName := strings.ToLower(keyspace)
+	steps := []struct{ list, drop string }{
+		// Views first: Cassandra refuses to drop a table that still has views.
+		{listKeyspaceViews, "drop materialized view if exists %s.%s"},
+		{listKeyspaceTables, "drop table if exists %s.%s"},
+	}
+	for _, step := range steps {
+		var names []string
+		err := r.withRetry(ctx, session, logger, fmt.Sprintf("list the contents of keyspace %s", keyspace), false, func() (err error) {
+			names, err = listNames(ctx, session, step.list, storedName)
 			return err
-		case <-time.After(dropRetryDelay):
+		})
+		if err != nil {
+			return err
+		}
+		for _, name := range names {
+			stmt := fmt.Sprintf(step.drop, keyspace, quoteIdentifier(name))
+			if err := r.withRetry(ctx, session, logger, stmt, true, func() error {
+				return r.executeStatementWithContext(ctx, session, stmt)
+			}); err != nil {
+				return err
+			}
 		}
 	}
+
+	stmt := fmt.Sprintf("drop keyspace if exists %s", keyspace)
+	return r.withRetry(ctx, session, logger, fmt.Sprintf("drop keyspace %s", keyspace), true, func() error {
+		return r.executeStatementWithContext(ctx, session, stmt)
+	})
+}
+
+// withRetry runs op up to dropAttempts times while ctx is alive. With awaitAgreement it waits for schema agreement
+// between attempts: a schema change often fails because some node has not applied the previous one yet.
+func (r *CassandraServiceImpl) withRetry(ctx context.Context, session Session, logger *zap.Logger, action string,
+	awaitAgreement bool, op func() error) error {
+	var err error
+	for attempt := 1; attempt <= dropAttempts; attempt++ {
+		if err = op(); err == nil {
+			return nil
+		}
+		logger.Warn(fmt.Sprintf("Attempt %d/%d to %s failed: %v", attempt, dropAttempts, action, err))
+		if attempt == dropAttempts || ctx.Err() != nil {
+			break
+		}
+		if awaitAgreement {
+			r.awaitSchemaAgreement(ctx, session, logger)
+		}
+		select {
+		case <-ctx.Done():
+		case <-time.After(dropRetryDelay):
+		}
+		if ctx.Err() != nil {
+			break
+		}
+	}
+	if ctx.Err() != nil {
+		return fmt.Errorf("%s: drop timeout reached: %w", action, err)
+	}
 	return err
+}
+
+// listNames returns the first column of every row of a query on system_schema filtered by keyspace name.
+func listNames(ctx context.Context, session Session, stmt, keyspace string) ([]string, error) {
+	iter := session.Query(stmt, keyspace).WithContext(ctx).Iter()
+	var names []string
+	var name string
+	for iter.Scan(&name) {
+		names = append(names, name)
+	}
+	if err := iter.Close(); err != nil {
+		return nil, err
+	}
+	return names, nil
+}
+
+// quoteIdentifier quotes a name read from system_schema, which keeps its exact case.
+func quoteIdentifier(name string) string {
+	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
+}
+
+func (r *CassandraServiceImpl) executeStatementWithContext(ctx context.Context, session Session, stmt string) error {
+	utils.AddLoggerContext(r.Logger, ctx).Debug(stmt)
+	return session.Query(stmt).WithContext(ctx).Exec(false)
 }
 
 // awaitSchemaAgreement waits for schema agreement. A timeout is only logged: the statement itself was accepted.

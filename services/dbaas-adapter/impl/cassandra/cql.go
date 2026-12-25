@@ -43,6 +43,8 @@ type Session interface {
 type QueryInterface interface {
 	Exec(panicIfError bool) error
 	Iter() IterInterface
+	// WithContext bounds the query, including the schema agreement wait gocql runs after a DDL statement, by ctx.
+	WithContext(ctx context.Context) QueryInterface
 }
 
 type IterInterface interface {
@@ -80,6 +82,11 @@ type Query struct {
 func (q *Query) Iter() IterInterface {
 	return &Iter{q.query.Iter(), q.query.Statement()}
 }
+
+func (q *Query) WithContext(ctx context.Context) QueryInterface {
+	return &Query{q.query.WithContext(ctx)}
+}
+
 func (q *Query) Exec(panicOnError bool) error {
 	if err := q.Iter().Close(); err != nil {
 		if panicOnError {
