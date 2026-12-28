@@ -11,10 +11,10 @@ on:
 
 jobs:
   Nightly-Cassandra-Pipeline:
-    uses: Netcracker/qubership-test-pipelines/.github/workflows/cassandra.yaml@4280bec890fb3f291e625b569b397b5e20c311a7 # v1.20.1
+    uses: Netcracker/qubership-test-pipelines/.github/workflows/cassandra.yaml@47f21b45831991a2bf46eb82db1da26e6b748761 # v1.21.2
     with:
       service_branch: '${{ github.head_ref || github.ref_name }}'
-      pipeline_branch: '4280bec890fb3f291e625b569b397b5e20c311a7' # v1.20.1 renovate: depName=Netcracker/qubership-test-pipelines
+      pipeline_branch: '47f21b45831991a2bf46eb82db1da26e6b748761' # v1.21.2 renovate: depName=Netcracker/qubership-test-pipelines
       runner_type: 'ubuntu-latest'
       scope: nightly
       allure: true
