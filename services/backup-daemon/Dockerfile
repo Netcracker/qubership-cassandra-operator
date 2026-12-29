@@ -1,6 +1,6 @@
 FROM eclipse-temurin:11-jre AS java
 
-FROM ghcr.io/netcracker/qubership-backup-daemon-go-debian:0.1.29
+FROM ghcr.io/netcracker/qubership-backup-daemon-go-debian:0.1.32@sha256:4b3ddc6fc50ebc1c521b9b2cf2bd2cb3c445740062eb198998efaf3708199bc7
 COPY requirements.txt /tmp/requirements.txt
 RUN apt-get update && apt-get install -y \
         python3 \
