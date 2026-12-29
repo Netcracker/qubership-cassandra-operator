@@ -4,8 +4,8 @@ go 1.27.5
 
 require (
 	github.com/Netcracker/qubership-cql-driver v0.0.2
-	github.com/Netcracker/qubership-credential-manager v0.0.18
-	github.com/Netcracker/qubership-nosqldb-operator-core v1.0.16
+	github.com/Netcracker/qubership-credential-manager v0.0.21
+	github.com/Netcracker/qubership-nosqldb-operator-core v1.0.17
 	github.com/gocql/gocql v1.6.0
 	github.com/stretchr/testify v1.11.1
 	go.uber.org/zap v1.27.1
