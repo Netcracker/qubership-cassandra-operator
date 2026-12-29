@@ -33,6 +33,7 @@ func TestCassandraDbAdministration(t *testing.T) {
 	query.On("Exec", mock.Anything).Return(nil)
 
 	configuration.On("GetCluster", mock.Anything, mock.Anything).Return(cluster, nil)
+	configuration.On("GetDefaultTopology").Return("{'class': 'SimpleStrategy', 'replication_factor': '3'}")
 
 	logger := GetLogger(true)
 	sessionService := &cassandra.SessionServiceImpl{
@@ -51,7 +52,7 @@ func TestCassandraDbAdministration(t *testing.T) {
 	}
 
 	dbname := "foobar"
-	replicationValue := "test"
+	replicationValue := "{'class': 'SimpleStrategy', 'replication_factor': '3'}"
 	prefix := ""
 	dbRequest := dao.DbCreateRequest{
 		DbName:     dbname,

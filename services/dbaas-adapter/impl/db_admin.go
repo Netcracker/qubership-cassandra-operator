@@ -3,6 +3,7 @@ package impl
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -44,6 +45,13 @@ var (
 		"ro":    {"SELECT"},
 	}
 )
+
+type settingsHTTPError struct {
+	status  int
+	message string
+}
+
+func (e *settingsHTTPError) Error() string { return e.message }
 
 type CassandraDbAdministration struct {
 	logger            *zap.Logger
@@ -253,25 +261,44 @@ func (c *CassandraDbAdministration) UpdateCassandraSettingsHandler(ctx *fiber.Ct
 		return ctx.Status(500).SendString(err.Error())
 	}
 	newReplication, okNew := updateSettingsRequest.NewSettings["replication"].(string)
-	if okNew {
-		c.sessionService.NewAutoCloseSession(func(sessionInterface cassandra.Session) interface{} {
-			// Ensure metadata table exists
-			if err := c.cassandraService.EnsureMetadataTable(ctx.Context(), sessionInterface, dbName); err != nil {
-				logger.Error("Failed to ensure metadata table exists", zap.Error(err))
-				return ctx.Status(500).SendString(err.Error())
-			}
+	if !okNew || strings.TrimSpace(newReplication) == "" {
+		return ctx.Status(400).SendString("replication setting is required and must be a non-empty string")
+	}
+	canonicalReplication, err := cassandra.ValidateReplicationAgainstDefault(
+		newReplication, c.sessionService.GetConfiguration().GetDefaultTopology())
+	if err != nil {
+		logger.Warn("Rejected invalid replication setting", zap.Error(err))
+		return ctx.Status(400).SendString(err.Error())
+	}
 
-			// Upsert replication setting
-			if err := c.cassandraService.UpsertMetadataSetting(ctx.Context(), sessionInterface, dbName, "replication", newReplication); err != nil {
-				logger.Error("Failed to upsert replication metadata", zap.Error(err))
-				return ctx.Status(500).SendString(err.Error())
+	result := c.sessionService.NewAutoCloseSession(func(sessionInterface cassandra.Session) interface{} {
+		managed, err := isDbaasKeyspace(sessionInterface, dbName)
+		if err != nil {
+			return err
+		}
+		if !managed {
+			return &settingsHTTPError{status: 400, message: fmt.Sprintf("keyspace %s is not a DBaaS keyspace", dbName)}
+		}
+		if err := c.cassandraService.EnsureMetadataTable(ctx.Context(), sessionInterface, dbName); err != nil {
+			return fmt.Errorf("ensure %s.metadata table: %w", dbName, err)
+		}
+		if err := c.cassandraService.UpsertMetadataSetting(ctx.Context(), sessionInterface, dbName, "replication", canonicalReplication); err != nil {
+			return fmt.Errorf("upsert replication metadata: %w", err)
+		}
+		logger.Info("Replication settings successfully updated in metadata table")
+		return nil
+	})
+	if result != nil {
+		if resultErr, ok := result.(error); ok && resultErr != nil {
+			var httpErr *settingsHTTPError
+			if errors.As(resultErr, &httpErr) {
+				logger.Warn("Rejected settings update",
+					zap.Int("status", httpErr.status), zap.String("message", httpErr.message))
+				return ctx.Status(httpErr.status).SendString(httpErr.message)
 			}
-
-			logger.Info("Replication settings successfully updated in metadata table")
-			return nil
-		})
-	} else {
-		logger.Warn("Replication key missing or invalid in new settings")
+			logger.Error("Failed to update replication settings", zap.Error(resultErr))
+			return ctx.Status(500).SendString(resultErr.Error())
+		}
 	}
 
 	return ctx.Status(200).SendString("Update settings processed successfully")
@@ -283,6 +310,16 @@ func (c *CassandraDbAdministration) CreateDatabase(ctx context.Context, requestO
 	logicalDatabaseName, validationError := c.validateRequestParamsAndGetLogicalDbName(requestOnCreateDb)
 	if validationError != nil {
 		return "", nil, validationError
+	}
+	replicationSetting, ok := requestOnCreateDb.Settings[replicationKey].(string)
+	if !ok || strings.TrimSpace(replicationSetting) == "" {
+		return "", nil, &utils.ExecutionError{Msg: "replication setting is required"}
+	}
+	canonicalReplication, replicationErr := cassandra.ValidateReplicationAgainstDefault(
+		replicationSetting, c.sessionService.GetConfiguration().GetDefaultTopology())
+	if replicationErr != nil {
+		logger.Error("Rejected database creation with invalid replication", zap.Error(replicationErr))
+		return "", nil, &utils.ExecutionError{Msg: replicationErr.Error()}
 	}
 
 	var connectionProps []dao.ConnectionProperties
@@ -304,7 +341,7 @@ func (c *CassandraDbAdministration) CreateDatabase(ctx context.Context, requestO
 			}
 		}()
 
-		createKeyspaceErr := c.cassandraService.CreateKeyspace(ctx, sessionInterface, logicalDatabaseName, requestOnCreateDb.Settings[replicationKey].(string))
+		createKeyspaceErr := c.cassandraService.CreateKeyspace(ctx, sessionInterface, logicalDatabaseName, canonicalReplication)
 		if createKeyspaceErr != nil {
 			panic(createKeyspaceErr)
 		}
@@ -321,14 +358,11 @@ func (c *CassandraDbAdministration) CreateDatabase(ctx context.Context, requestO
 			string(marshaledMeta)).Exec(true)
 
 		logger.Debug(fmt.Sprintf("Created metadata for %s keyspace", logicalDatabaseName))
-		replicationValue, ok := requestOnCreateDb.Settings[replicationKey].(string)
-		if ok {
-			sessionInterface.Query(
-				fmt.Sprintf("INSERT INTO %s.metadata (id, value) VALUES (?, ?)", logicalDatabaseName),
-				"replication",
-				strings.TrimSpace(replicationValue),
-			).Exec(true)
-		}
+		sessionInterface.Query(
+			fmt.Sprintf("INSERT INTO %s.metadata (id, value) VALUES (?, ?)", logicalDatabaseName),
+			"replication",
+			canonicalReplication,
+		).Exec(true)
 
 		logger.Debug(fmt.Sprintf("Added settings for %s keyspace", logicalDatabaseName))
 		resources = append(resources, dao.DbResource{

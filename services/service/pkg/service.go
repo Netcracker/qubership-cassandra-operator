@@ -75,6 +75,7 @@ func (r *CassandraServiceBuilder) Build(ctx core.ExecutionContext) core.Executab
 	if spec.Spec.Dbaas.Install {
 		compound.AddStep((&dbaas.DbaasBuilder{}).Build(ctx))
 	}
+	compound.AddStep(&dbaas.UpdateDbaasKeyspacesReplication{})
 
 	if spec.Spec.RobotTests.Install {
 		compound.AddStep((&robotTests.RobotBuilder{}).Build(ctx))
@@ -98,7 +99,12 @@ func (r *PreDeployBuilder) Build(ctx core.ExecutionContext) core.Executable {
 		OwnerKey: false,
 		Client:   client,
 	}
-	ctx.Set(utils.KubernetesHelperImpl, defaultUtilsHelper)
+
+	if spec.Spec.Cassandra.Install {
+		if changes, ok := ctx.Get(constants.ContextSpecHasChanges).(bool); !ok || !changes {
+			compound.AddStep(&dbaas.UpdateDbaasKeyspacesReplication{ResumeOnly: true})
+		}
+	}
 
 	return compound
 }
