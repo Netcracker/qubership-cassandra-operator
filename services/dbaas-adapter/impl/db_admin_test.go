@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"testing"
+	"time"
 
 	"github.com/Netcracker/qubership-cassandra-dbaas-adapter/go/impl/cassandra"
 	"github.com/Netcracker/qubership-cassandra-dbaas-adapter/go/impl/cassandra/mocks"
@@ -75,6 +76,64 @@ func TestCassandraDbAdministration(t *testing.T) {
 		})
 	})
 
+}
+
+// deadlineRecorder records the deadline of the context every DropResource call gets.
+type deadlineRecorder struct {
+	*mocks.CassandraService
+	deadlines []time.Duration
+}
+
+func (d *deadlineRecorder) DropResource(ctx context.Context, _ cassandra.Session, _, _ string) error {
+	deadline, ok := ctx.Deadline()
+	if !ok {
+		d.deadlines = append(d.deadlines, -1)
+		return nil
+	}
+	d.deadlines = append(d.deadlines, time.Until(deadline))
+	return nil
+}
+
+func TestDropResourcesBoundsDropByTimeout(t *testing.T) {
+	for name, tc := range map[string]struct {
+		dropTimeout time.Duration
+		want        time.Duration
+	}{
+		"configured": {dropTimeout: 5 * time.Second, want: 5 * time.Second},
+		"default":    {dropTimeout: 0, want: defaultDropTimeout},
+	} {
+		t.Run(name, func(t *testing.T) {
+			cluster := mocks.NewClusterInterface(t)
+			configuration := mocks.NewCassandraConfiguration(t)
+			session := mocks.NewSession(t)
+			cluster.On("NewSession").Return(session, nil)
+			configuration.On("GetCluster", mock.Anything, mock.Anything).Return(cluster, nil)
+			session.On("Close")
+
+			recorder := &deadlineRecorder{CassandraService: mocks.NewCassandraService(t)}
+			dbAdmin := &CassandraDbAdministration{
+				logger:           zap.NewNop(),
+				sessionService:   &cassandra.SessionServiceImpl{Logger: zap.NewNop(), Configuration: configuration},
+				cassandraService: recorder,
+				dropTimeout:      tc.dropTimeout,
+			}
+
+			statuses := dbAdmin.DropResources(context.Background(), []dao.DbResource{
+				{Kind: mUtils.DbResourceKind, Name: "ks"},
+				{Kind: mUtils.UserResourceKind, Name: "role_1"},
+			})
+
+			assert.Len(t, statuses, 2)
+			for _, status := range statuses {
+				assert.Equal(t, dao.DELETED, status.Status)
+			}
+			assert.Len(t, recorder.deadlines, 2)
+			for _, left := range recorder.deadlines {
+				assert.Greater(t, left, time.Duration(0), "DropResource must get a context with a deadline")
+				assert.LessOrEqual(t, left, tc.want)
+			}
+		})
+	}
 }
 
 func GetLogger(debug bool) *zap.Logger {
