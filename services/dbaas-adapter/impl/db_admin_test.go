@@ -78,6 +78,52 @@ func TestCassandraDbAdministration(t *testing.T) {
 
 }
 
+func TestCreateDatabaseRejectsInvalidReplication(t *testing.T) {
+	tests := []struct {
+		name        string
+		replication string
+		wantErr     string
+	}{
+		{
+			name:        "below default RF",
+			replication: "{'class':'SimpleStrategy','replication_factor':'1'}",
+			wantErr:     "lower than default RF",
+		},
+		{
+			name:        "malformed",
+			replication: "not-a-map",
+			wantErr:     "parse replication",
+		},
+		{
+			name:        "local strategy",
+			replication: "{'class':'LocalStrategy'}",
+			wantErr:     "replication factor is required",
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			configuration := mocks.NewCassandraConfiguration(t)
+			configuration.On("GetDefaultTopology").Return("{'class': 'SimpleStrategy', 'replication_factor': '3'}")
+			admin := &CassandraDbAdministration{
+				logger:     GetLogger(false),
+				apiVersion: "v2",
+				sessionService: &cassandra.SessionServiceImpl{
+					Logger:        GetLogger(false),
+					Configuration: configuration,
+				},
+			}
+			_, _, err := admin.CreateDatabase(context.Background(), dao.DbCreateRequest{
+				DbName:   "appks",
+				Username: "appuser",
+				Settings: map[string]interface{}{"replication": tc.replication},
+			})
+			if err == nil || !assert.Contains(t, err.Error(), tc.wantErr) {
+				t.Fatalf("expected error containing %q, got %v", tc.wantErr, err)
+			}
+		})
+	}
+}
+
 func GetLogger(debug bool) *zap.Logger {
 	var atom zap.AtomicLevel
 	if debug {

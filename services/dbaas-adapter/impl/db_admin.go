@@ -3,7 +3,6 @@ package impl
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"regexp"
 	"strings"
@@ -45,13 +44,6 @@ var (
 		"ro":    {"SELECT"},
 	}
 )
-
-type settingsHTTPError struct {
-	status  int
-	message string
-}
-
-func (e *settingsHTTPError) Error() string { return e.message }
 
 type CassandraDbAdministration struct {
 	logger            *zap.Logger
@@ -261,44 +253,25 @@ func (c *CassandraDbAdministration) UpdateCassandraSettingsHandler(ctx *fiber.Ct
 		return ctx.Status(500).SendString(err.Error())
 	}
 	newReplication, okNew := updateSettingsRequest.NewSettings["replication"].(string)
-	if !okNew || strings.TrimSpace(newReplication) == "" {
-		return ctx.Status(400).SendString("replication setting is required and must be a non-empty string")
-	}
-	canonicalReplication, err := cassandra.ValidateReplicationAgainstDefault(
-		newReplication, c.sessionService.GetConfiguration().GetDefaultTopology())
-	if err != nil {
-		logger.Warn("Rejected invalid replication setting", zap.Error(err))
-		return ctx.Status(400).SendString(err.Error())
-	}
-
-	result := c.sessionService.NewAutoCloseSession(func(sessionInterface cassandra.Session) interface{} {
-		managed, err := isDbaasKeyspace(sessionInterface, dbName)
-		if err != nil {
-			return err
-		}
-		if !managed {
-			return &settingsHTTPError{status: 400, message: fmt.Sprintf("keyspace %s is not a DBaaS keyspace", dbName)}
-		}
-		if err := c.cassandraService.EnsureMetadataTable(ctx.Context(), sessionInterface, dbName); err != nil {
-			return fmt.Errorf("ensure %s.metadata table: %w", dbName, err)
-		}
-		if err := c.cassandraService.UpsertMetadataSetting(ctx.Context(), sessionInterface, dbName, "replication", canonicalReplication); err != nil {
-			return fmt.Errorf("upsert replication metadata: %w", err)
-		}
-		logger.Info("Replication settings successfully updated in metadata table")
-		return nil
-	})
-	if result != nil {
-		if resultErr, ok := result.(error); ok && resultErr != nil {
-			var httpErr *settingsHTTPError
-			if errors.As(resultErr, &httpErr) {
-				logger.Warn("Rejected settings update",
-					zap.Int("status", httpErr.status), zap.String("message", httpErr.message))
-				return ctx.Status(httpErr.status).SendString(httpErr.message)
+	if okNew {
+		c.sessionService.NewAutoCloseSession(func(sessionInterface cassandra.Session) interface{} {
+			// Ensure metadata table exists
+			if err := c.cassandraService.EnsureMetadataTable(ctx.Context(), sessionInterface, dbName); err != nil {
+				logger.Error("Failed to ensure metadata table exists", zap.Error(err))
+				return ctx.Status(500).SendString(err.Error())
 			}
-			logger.Error("Failed to update replication settings", zap.Error(resultErr))
-			return ctx.Status(500).SendString(resultErr.Error())
-		}
+
+			// Upsert replication setting
+			if err := c.cassandraService.UpsertMetadataSetting(ctx.Context(), sessionInterface, dbName, "replication", newReplication); err != nil {
+				logger.Error("Failed to upsert replication metadata", zap.Error(err))
+				return ctx.Status(500).SendString(err.Error())
+			}
+
+			logger.Info("Replication settings successfully updated in metadata table")
+			return nil
+		})
+	} else {
+		logger.Warn("Replication key missing or invalid in new settings")
 	}
 
 	return ctx.Status(200).SendString("Update settings processed successfully")

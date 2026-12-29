@@ -99,6 +99,7 @@ func (r *PreDeployBuilder) Build(ctx core.ExecutionContext) core.Executable {
 		OwnerKey: false,
 		Client:   client,
 	}
+	ctx.Set(utils.KubernetesHelperImpl, defaultUtilsHelper)
 
 	if spec.Spec.Cassandra.Install {
 		if changes, ok := ctx.Get(constants.ContextSpecHasChanges).(bool); !ok || !changes {
