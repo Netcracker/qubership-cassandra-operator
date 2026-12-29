@@ -334,6 +334,30 @@ func TestSecondRunDoesNothing(t *testing.T) {
 	}
 }
 
+func TestDroppedKeyspaceStaleProgressRemoved(t *testing.T) {
+	target := mustTarget(t, "{'class':'NetworkTopologyStrategy','dc1':'3'}")
+	spec := testSpec(target.format())
+	ops := newFakeOps(map[string]repl{
+		"z_app": mustRepl(t, "{'class':'SimpleStrategy','replication_factor':'1'}"),
+	})
+	ops.metadata["z_app"] = true
+	ops.progressTableExists = true
+	ops.progress["a_dropped"] = true
+
+	if err := migrateDbaasKeyspaces(spec, ops, target, false, zap.NewNop()); err != nil {
+		t.Fatalf("migration failed with stale progress row: %v", err)
+	}
+	if ops.progress["a_dropped"] {
+		t.Fatal("stale progress row for dropped keyspace was not removed")
+	}
+	if len(ops.progress) != 0 {
+		t.Fatalf("expected no progress rows after migration, got %v", ops.progress)
+	}
+	if got := ops.keyspaces["z_app"].format(); got != "{'class': 'NetworkTopologyStrategy', 'dc1': '3'}" {
+		t.Fatalf("expected keyspace after dropped keyspace to migrate, got %s", got)
+	}
+}
+
 func TestResumeWithoutProgressDoesNotCreateDbaasOps(t *testing.T) {
 	target := mustTarget(t, "{'class':'NetworkTopologyStrategy','dc1':'3'}")
 	spec := testSpec(target.format())

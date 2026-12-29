@@ -290,8 +290,11 @@ func migrateDbaasKeyspaces(spec *v1.CassandraSupplService, ops keyspaceOps, targ
 		}
 	}
 	for name := range progress {
-		if !isExcludedKeyspace(name) && validKeyspaceName(name) {
-			candidates[name] = true
+		if _, ok := keyspaces[name]; !ok {
+			if err := ops.RemoveProgress(name); err != nil {
+				return fmt.Errorf("remove stale progress for %s: %w", name, err)
+			}
+			delete(progress, name)
 		}
 	}
 	if len(candidates) == 0 {
